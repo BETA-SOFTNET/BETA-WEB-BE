@@ -1,0 +1,67 @@
+name: Deploy beta website backend (test)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Only one deploy at a time; a newer push waits instead of stacking builds
+concurrency:
+  group: deploy-beta-be
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COOLIFY_URL: ${{ secrets.COOLIFY_BE_BETAWEBSITE_TEST_URL }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_BE_BETAWEBSITE_TEST_TOKEN }}
+      COOLIFY_UUID: ${{ secrets.COOLIFY_BE_BETAWEBSITE_TEST_UUID }}
+      HEALTH_URL: ${{ vars.BETA_BE_HEALTH_URL }}   # optional, e.g. https://api.example.com/health
+
+    steps:
+      - name: Check secrets exist
+        run: |
+          for v in COOLIFY_URL COOLIFY_TOKEN COOLIFY_UUID; do
+            if [ -z "${!v}" ]; then echo "::error::Secret for $v is missing"; exit 1; fi
+          done
+
+      - name: Trigger Coolify deploy
+        id: trigger
+        run: |
+          resp=$(curl --fail-with-body --show-error --silent -X POST \
+            -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+            "${COOLIFY_URL}/api/v1/deploy?uuid=${COOLIFY_UUID}&force=false")
+          echo "$resp"
+          dep=$(echo "$resp" | jq -r '.deployments[0].deployment_uuid')
+          if [ -z "$dep" ] || [ "$dep" = "null" ]; then
+            echo "::error::No deployment_uuid in response"; exit 1
+          fi
+          echo "dep=$dep" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for deployment to finish
+        run: |
+          dep="${{ steps.trigger.outputs.dep }}"
+          for i in $(seq 1 60); do
+            status=$(curl -s -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+              "${COOLIFY_URL}/api/v1/deployments/${dep}" | jq -r '.status')
+            echo "[$i/60] status: $status"
+            case "$status" in
+              finished) echo "Deployment succeeded"; exit 0 ;;
+              failed|cancelled-by-user) echo "::error::Deployment $status"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Timed out waiting for deployment"; exit 1
+
+      - name: Health check
+        if: ${{ env.HEALTH_URL != '' }}
+        run: |
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
+            echo "[$i/12] health: $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 5
+          done
+          echo "::error::Health check failed"; exit 1
