@@ -46,8 +46,16 @@ jobs:
         run: |
           dep="${{ steps.trigger.outputs.dep }}"
           for i in $(seq 1 5); do
-            status=$(curl -s -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
-              "${COOLIFY_URL}/api/v1/deployments/${dep}" | jq -r '.status') || status=unknown
+            resp=$(curl -s -w '\n%{http_code}' -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+              "${COOLIFY_URL}/api/v1/deployments/${dep}") || true
+            code=${resp##*$'\n'}
+            body=${resp%$'\n'*}
+            status=$(echo "$body" | jq -r '.status // empty' 2>/dev/null) || status=""
+            if [ -z "$status" ]; then
+              msg=$(echo "$body" | jq -r '.message // "unknown reply"' 2>/dev/null) || msg="non-JSON reply"
+              echo "::error::No status (HTTP $code): $msg"
+              exit 1
+            fi
             echo "[$i/5] status: $status"
             case "$status" in
               finished) echo "Deployment succeeded"; exit 0 ;;
