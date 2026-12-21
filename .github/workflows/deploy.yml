@@ -2,7 +2,7 @@ name: Deploy beta website backend (test)
 
 on:
   push:
-    branches: [main]
+    branches: [test]
   workflow_dispatch:
 
 # Only one deploy at a time; a newer push waits instead of stacking builds
