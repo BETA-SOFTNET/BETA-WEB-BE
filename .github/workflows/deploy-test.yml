@@ -25,6 +25,9 @@ jobs:
           for v in COOLIFY_URL COOLIFY_TOKEN COOLIFY_UUID; do
             if [ -z "${!v}" ]; then echo "::error::Secret for $v is missing"; exit 1; fi
           done
+          if [[ ! "$COOLIFY_URL" =~ ^https?://[^/?#[:space:]]+$ ]]; then
+            echo "::error::URL secret must be only http(s)://host[:port]"; exit 1
+          fi
 
       - name: Trigger Coolify deploy
         id: trigger
@@ -61,6 +64,6 @@ jobs:
               finished) echo "Deployment succeeded"; exit 0 ;;
               failed|cancelled-by-user) echo "::error::Deployment $status"; exit 1 ;;
             esac
-            sleep 60
+            sleep 150
           done
           echo "::error::Timed out waiting for deployment"; exit 1
