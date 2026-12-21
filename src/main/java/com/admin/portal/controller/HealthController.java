@@ -16,7 +16,7 @@ public class HealthController {
     public ResponseEntity<Map<String, Object>> healthCheck() {
         return ResponseEntity.ok(Map.of(
                 "status", "UP",
-                "message", "CI/CD deployment is working",
+                "message", "CI/CD deployment is working sridharan",
                 "timestamp", Instant.now().toString()
         ));
     }
