@@ -16,9 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      COOLIFY_URL: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_URL }}
+      COOLIFY_URL: http://151.185.32.189:8000
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_TOKEN }}
-      COOLIFY_UUID: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_UUID }}
+      COOLIFY_UUID: wnqqepdfuxke30eeffbbyvev
     steps:
       - name: Deploy and wait for result
         run: |
