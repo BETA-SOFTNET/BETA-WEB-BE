@@ -1,0 +1,59 @@
+name: Deploy website BE (production)
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: website-be-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COOLIFY_URL: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_URL }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_TOKEN }}
+      COOLIFY_UUID: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_UUID }}
+    steps:
+      - name: Check secrets
+        run: |
+          for v in COOLIFY_URL COOLIFY_TOKEN COOLIFY_UUID; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing secret for $v"
+              exit 1
+            fi
+          done
+
+      - name: Deploy and wait for result
+        run: |
+          api="${COOLIFY_URL%/}/api/v1"
+          auth="Authorization: Bearer $COOLIFY_TOKEN"
+
+          response=$(curl --fail-with-body -sS --max-time 30 -X POST -H "$auth" \
+            "$api/deploy?uuid=$COOLIFY_UUID&force=false") || { echo "$response"; exit 1; }
+
+          id=$(echo "$response" | jq -r '.deployments[0].deployment_uuid // empty')
+          if [ -z "$id" ]; then
+            echo "::error::No deployment started: $response"
+            exit 1
+          fi
+          echo "Deployment $id started"
+
+          for i in $(seq 1 5); do
+            status=$(curl -fsS --max-time 30 -H "$auth" "$api/deployments/$id" \
+              | jq -r '.status // empty') || status=""
+            echo "Status: ${status:-unknown}"
+            case "$status" in
+              finished) exit 0 ;;
+              failed|cancelled*) echo "::error::Deployment $status"; exit 1 ;;
+            esac
+            sleep 60
+          done
+
+          echo "::error::Timed out waiting for deployment"
+          exit 1
