@@ -20,40 +20,38 @@ jobs:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_TOKEN }}
       COOLIFY_UUID: ${{ secrets.COOLIFY_BE_PROD_WEBSITE_UUID }}
     steps:
-      - name: Check secrets
-        run: |
-          for v in COOLIFY_URL COOLIFY_TOKEN COOLIFY_UUID; do
-            if [ -z "${!v}" ]; then
-              echo "::error::Missing secret for $v"
-              exit 1
-            fi
-          done
-
       - name: Deploy and wait for result
         run: |
-          api="${COOLIFY_URL%/}/api/v1"
-          auth="Authorization: Bearer $COOLIFY_TOKEN"
+          # remove stray spaces and line breaks from the secrets
+          url=$(printf '%s' "$COOLIFY_URL" | tr -d '[:space:]')
+          token=$(printf '%s' "$COOLIFY_TOKEN" | tr -d '[:space:]')
+          uuid=$(printf '%s' "$COOLIFY_UUID" | tr -d '[:space:]')
+          url="${url%/}"
+
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$url" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || fail "URL secret must look like http://host:8000 (no quotes, no path)"
+          [[ "$uuid" =~ ^[a-z0-9]+$ ]] || fail "UUID secret is empty or has extra characters"
+          [ -n "$token" ] || fail "Token secret is empty"
+
+          api="$url/api/v1"
+          auth="Authorization: Bearer $token"
 
           response=$(curl --fail-with-body -sS --max-time 30 -X POST -H "$auth" \
-            "$api/deploy?uuid=$COOLIFY_UUID&force=false") || { echo "$response"; exit 1; }
+            "$api/deploy?uuid=$uuid&force=false") || fail "Deploy request failed: $response"
 
           id=$(echo "$response" | jq -r '.deployments[0].deployment_uuid // empty')
-          if [ -z "$id" ]; then
-            echo "::error::No deployment started: $response"
-            exit 1
-          fi
+          [ -n "$id" ] || fail "No deployment started: $response"
           echo "Deployment $id started"
 
-          for i in $(seq 1 5); do
+          for i in 1 2 3 4 5; do
+            sleep 60
             status=$(curl -fsS --max-time 30 -H "$auth" "$api/deployments/$id" \
               | jq -r '.status // empty') || status=""
-            echo "Status: ${status:-unknown}"
+            echo "Check $i of 5: ${status:-unknown}"
             case "$status" in
               finished) exit 0 ;;
-              failed|cancelled*) echo "::error::Deployment $status"; exit 1 ;;
+              failed|cancelled*) fail "Deployment $status" ;;
             esac
-            sleep 60
           done
 
-          echo "::error::Timed out waiting for deployment"
-          exit 1
+          fail "Still not finished after 5 checks. See the deployment log in Coolify"
